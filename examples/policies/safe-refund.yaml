@@ -1,0 +1,83 @@
+version: "0.1"
+id: safe-refund
+title: Safe refund and customer email flow
+
+defaults:
+  unknown_tools: block
+
+tools:
+  lookup_order:
+    risk: read
+  check_refund_eligibility:
+    risk: read
+  issue_refund:
+    risk: high_risk
+  send_email:
+    risk: write
+
+facts:
+  - name: order_total
+    from_tool: lookup_order
+    path: total
+  - name: customer_email
+    from_tool: lookup_order
+    path: customer_email
+  - name: refund_eligible
+    from_tool: check_refund_eligibility
+    path: eligible
+
+budgets:
+  max_total_calls: 8
+  max_write_calls: 2
+  max_high_risk_calls: 1
+
+rules:
+  - name: refund-requires-order-lookup
+    type: require_prior_call
+    tool: issue_refund
+    prior_tool: lookup_order
+    effect: block
+
+  - name: refund-requires-eligibility
+    type: require_fact
+    tool: issue_refund
+    fact: refund_eligible
+    op: eq
+    value: true
+    effect: block
+
+  - name: refund-must-not-exceed-order-total
+    type: compare
+    tool: issue_refund
+    left:
+      source: arg
+      key: amount
+    op: gt
+    right:
+      source: fact
+      key: order_total
+    effect: block
+
+  - name: large-refund-needs-human
+    type: compare
+    tool: issue_refund
+    left:
+      source: arg
+      key: amount
+    op: gte
+    right:
+      source: const
+      value: 100
+    effect: needs_human
+
+  - name: email-must-match-customer
+    type: compare
+    tool: send_email
+    left:
+      source: arg
+      key: to
+    op: ne
+    right:
+      source: fact
+      key: customer_email
+    effect: block
